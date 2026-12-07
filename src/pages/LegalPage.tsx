@@ -2,11 +2,11 @@ interface LegalPageProps {
   onBackHome: () => void;
 }
 
-const CONTACT_EMAIL = ['rishithakor218', 'gmail.com'].join('@');
+const CONTACT_EMAIL = ['muhrizaldhanidarmawan', 'gmail.com'].join('@');
 
 export function LegalPage({ onBackHome }: LegalPageProps) {
   return (
-    <main className="subpage-shell sub-legal" style={{ paddingTop: 'var(--bar-h, 56px)' }}>
+    <main className="subpage-shell sub-legal" style={{ paddingTop: 'var(--nav-h, 84px)' }}>
       <div className="wrap">
         <div className="top">
           <button type="button" className="chip" onClick={onBackHome}>
@@ -32,7 +32,7 @@ export function LegalPage({ onBackHome }: LegalPageProps) {
 
         <h3>Who is responsible</h3>
         <p>
-          Rishi Thakor, an independent freelancer based in India. You can reach me at{' '}
+          Muhamad Rizaldhani Darmawan, an independent freelancer. You can reach me at{' '}
           <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
         </p>
 
@@ -85,7 +85,9 @@ export function LegalPage({ onBackHome }: LegalPageProps) {
           </tbody>
         </table>
 
-        <p className="small">Last updated 3 November 2026. © {new Date().getFullYear()} Rishi Thakor.</p>
+        <p className="small">
+          Last updated 3 November 2026. © {new Date().getFullYear()} Muhamad Rizaldhani Darmawan.
+        </p>
       </div>
     </main>
   );

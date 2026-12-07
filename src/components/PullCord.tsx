@@ -20,6 +20,8 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
   const hitRef = useRef<HTMLButtonElement>(null);
   const toggleRef = useRef(onToggleMode);
   toggleRef.current = onToggleMode;
+  const shadowAlphaRef = useRef(mode === 'dark' ? 0.55 : 0.2);
+  shadowAlphaRef.current = mode === 'dark' ? 0.55 : 0.2;
 
   useEffect(() => {
     const cord = cordRef.current;
@@ -44,6 +46,31 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
     let seg = ropeLen / N;
     let thick = 3.2;
     let knobS = 1;
+    let cordLeft = 0;
+    let cordTop = 0;
+
+    // Pre-create static gradients once instead of allocating 4 CanvasGradients per frame
+    const ferruleGrad = ctx.createLinearGradient(-3.6, 0, 3.6, 0);
+    ferruleGrad.addColorStop(0, '#5b4a2c');
+    ferruleGrad.addColorStop(0.3, '#e8d59e');
+    ferruleGrad.addColorStop(0.55, '#b0924f');
+    ferruleGrad.addColorStop(1, '#4a3a1f');
+
+    const woodGrad = ctx.createLinearGradient(-9.6, 0, 9.6, 0);
+    woodGrad.addColorStop(0, '#24150c');
+    woodGrad.addColorStop(0.22, '#6b3f22');
+    woodGrad.addColorStop(0.4, '#a8693d');
+    woodGrad.addColorStop(0.58, '#7c4828');
+    woodGrad.addColorStop(0.85, '#3b2213');
+    woodGrad.addColorStop(1, '#1d110a');
+
+    const hlGrad = ctx.createRadialGradient(-3.6, 17, 0.5, -3.6, 17, 9);
+    hlGrad.addColorStop(0, 'rgba(255,226,190,.42)');
+    hlGrad.addColorStop(1, 'rgba(255,226,190,0)');
+
+    const boGrad = ctx.createLinearGradient(0, 24, 0, 35.5);
+    boGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    boGrad.addColorStop(1, 'rgba(0,0,0,.35)');
 
     const pts: RopePoint[] = Array.from({ length: N + 1 }, () => ({
       x: 0,
@@ -73,6 +100,8 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
     const layout = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       const r = cord.getBoundingClientRect();
+      cordLeft = r.left;
+      cordTop = r.top;
       W = Math.max(80, r.width || 110);
       H = Math.max(260, r.height || 380);
       cv.width = Math.round(W * dpr);
@@ -103,10 +132,10 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
       raf = requestAnimationFrame(loop);
     };
 
-    const local = (e: PointerEvent) => {
-      const r = cord.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
-    };
+    const local = (e: PointerEvent) => ({
+      x: e.clientX - cordLeft,
+      y: e.clientY - cordTop,
+    });
 
     const step = (dt: number) => {
       const topY = dropped ? 0 : -HIDDEN;
@@ -233,12 +262,7 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
         return;
       }
 
-      const fg = c.createLinearGradient(-3.6, 0, 3.6, 0);
-      fg.addColorStop(0, '#5b4a2c');
-      fg.addColorStop(0.3, '#e8d59e');
-      fg.addColorStop(0.55, '#b0924f');
-      fg.addColorStop(1, '#4a3a1f');
-      c.fillStyle = fg;
+      c.fillStyle = ferruleGrad;
       c.beginPath();
       if (c.roundRect) c.roundRect(-3.5, -0.6, 7, 7.6, 1.2);
       else c.rect(-3.5, -0.6, 7, 7.6);
@@ -248,14 +272,7 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
       c.fillRect(-3.5, 4.4, 7, 0.6);
 
       knobPath(c);
-      const bg = c.createLinearGradient(-9.6, 0, 9.6, 0);
-      bg.addColorStop(0, '#24150c');
-      bg.addColorStop(0.22, '#6b3f22');
-      bg.addColorStop(0.4, '#a8693d');
-      bg.addColorStop(0.58, '#7c4828');
-      bg.addColorStop(0.85, '#3b2213');
-      bg.addColorStop(1, '#1d110a');
-      c.fillStyle = bg;
+      c.fillStyle = woodGrad;
       c.fill();
 
       c.save();
@@ -269,16 +286,10 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
         c.bezierCurveTo(k * 2.9 + 1, 16, k * 2.2 - 1, 26, k * 1.6, 35);
         c.stroke();
       }
-      const hl = c.createRadialGradient(-3.6, 17, 0.5, -3.6, 17, 9);
-      hl.addColorStop(0, 'rgba(255,226,190,.42)');
-      hl.addColorStop(1, 'rgba(255,226,190,0)');
-      c.fillStyle = hl;
+      c.fillStyle = hlGrad;
       c.fillRect(-10, 6, 20, 30);
 
-      const bo = c.createLinearGradient(0, 24, 0, 35.5);
-      bo.addColorStop(0, 'rgba(0,0,0,0)');
-      bo.addColorStop(1, 'rgba(0,0,0,.35)');
-      c.fillStyle = bo;
+      c.fillStyle = boGrad;
       c.fillRect(-10, 6, 20, 30);
       c.restore();
 
@@ -296,19 +307,20 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
       const prev = pts[N - 1];
       const ang = Math.atan2(last.y - prev.y, last.x - prev.x);
 
-      const sa =
-        parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cord-shadow')) ||
-        0.2;
+      const sa = shadowAlphaRef.current;
 
+      // Fast two-pass soft shadow without expensive per-frame CPU Gaussian ctx.filter blur
       ctx.save();
       ctx.translate(7, 11);
-      if ('filter' in ctx) ctx.filter = 'blur(3px)';
-      ctx.strokeStyle = `rgba(0,0,0,${sa * 0.8})`;
-      ctx.lineWidth = thick + 1;
       ctx.lineCap = 'round';
       pathThrough(ctx, pts);
+      ctx.strokeStyle = `rgba(0,0,0,${(sa * 0.22).toFixed(3)})`;
+      ctx.lineWidth = thick + 5.5;
       ctx.stroke();
-      ctx.fillStyle = `rgba(0,0,0,${sa})`;
+      ctx.strokeStyle = `rgba(0,0,0,${(sa * 0.45).toFixed(3)})`;
+      ctx.lineWidth = thick + 1.8;
+      ctx.stroke();
+      ctx.fillStyle = `rgba(0,0,0,${(sa * 0.55).toFixed(3)})`;
       drawKnob(ctx, last.x, last.y, ang, true);
       ctx.restore();
 
@@ -433,6 +445,10 @@ export function PullCord({ mode, away = false, ready, onToggleMode }: PullCordPr
     };
 
     const loop = (now: number) => {
+      if (document.hidden) {
+        sleeping = true;
+        return;
+      }
       if (!lastT) lastT = now;
       const dt = Math.min((now - lastT) / 1000, 1 / 20);
       lastT = now;

@@ -219,7 +219,7 @@ export function formatClockDate(date: Date): string {
 
 export function resolveRoute(pathname: string): RouteView {
   const clean = pathname.replace(/\/+$/, '').replace(/^\/+/, '').toLowerCase();
-  if (!clean || clean === 'home') return 'home';
+  if (!clean || clean === 'home' || clean === 'work') return 'home';
   if (clean === 'web-developer') return 'web-developer';
   if (clean === 'app-developer') return 'app-developer';
   if (clean === 'ui-ux-designer') return 'ui-ux-designer';
@@ -227,6 +227,11 @@ export function resolveRoute(pathname: string): RouteView {
   if (clean === 'photographer') return 'photographer';
   if (clean === 'legal') return 'legal';
   return 'home';
+}
+
+export function shouldJumpToWorks(pathname: string, hash: string): boolean {
+  const clean = pathname.replace(/\/+$/, '').replace(/^\/+/, '').toLowerCase();
+  return clean === 'work' || hash.toLowerCase() === '#works';
 }
 
 export function getRoutePath(view: RouteView): string {
@@ -338,7 +343,7 @@ export function buildMailtoHref(contactEmail: string, data: ContactFormState): s
   const budgetLabel = BUDGETS[data.currency][tier + 1] || data.budget;
   const subject = `Project enquiry — ${data.service} (${budgetLabel})`;
   const body = [
-    `Hi Rishi,`,
+    `Hi Muhamad Rizaldhani,`,
     ``,
     `Service: ${data.service}`,
     `Budget: ${budgetLabel} (${data.currency})`,
@@ -357,3 +362,148 @@ export function buildMailtoHref(contactEmail: string, data: ContactFormState): s
 
   return `mailto:${contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+
+export function computeClotheslinePrintHeight(
+  viewportHeight: number,
+  navHeight: number,
+  headHeight: number,
+  viewportWidth: number
+): number {
+  const vh = Math.max(360, viewportHeight - navHeight);
+  const mobile = viewportWidth < 768;
+  const chromeReserve = mobile ? 110 : 150;
+  const maxH = mobile ? 420 : 560;
+  return Math.max(150, Math.min(vh - headHeight - chromeReserve, maxH));
+}
+
+export interface PhotoWallInput {
+  id: number;
+  w: number;
+  h: number;
+}
+
+export interface PhotoWallCell {
+  photoIndex: number;
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z: number;
+  fx: number;
+  fy: number;
+  fr: number;
+  fd: number;
+  fdl: number;
+}
+
+export interface PhotoWallLayout {
+  tileW: number;
+  tileH: number;
+  cells: PhotoWallCell[];
+}
+
+export function buildPhotoWallLayout(
+  photos: PhotoWallInput[],
+  viewportWidth: number,
+  viewportHeight: number
+): PhotoWallLayout {
+  if (photos.length === 0) {
+    return { tileW: Math.max(viewportWidth, 1200), tileH: Math.max(viewportHeight, 900), cells: [] };
+  }
+
+  const mobile = viewportWidth < 640;
+  const baseH = mobile ? 190 : 255;
+  const gapX = mobile ? 36 : 60;
+  const gapY = mobile ? 48 : 74;
+
+  // Group by orientation so rows share balanced visual proportions
+  const landscapes: number[] = [];
+  const portraits: number[] = [];
+  photos.forEach((p, idx) => {
+    if (p.w > p.h * 1.05) landscapes.push(idx);
+    else portraits.push(idx);
+  });
+
+  const targetPerRow = mobile ? 4 : 7;
+  const rows: number[][] = [];
+  const pullRow = (bucket: number[], count: number) => {
+    if (bucket.length === 0) return;
+    rows.push(bucket.splice(0, count));
+  };
+
+  let preferLandscape = true;
+  while (landscapes.length > 0 || portraits.length > 0) {
+    if (preferLandscape && landscapes.length > 0) {
+      pullRow(landscapes, Math.max(3, targetPerRow - 1));
+    } else if (portraits.length > 0) {
+      pullRow(portraits, targetPerRow);
+    } else {
+      pullRow(landscapes, Math.max(3, targetPerRow - 1));
+    }
+    preferLandscape = !preferLandscape;
+  }
+
+  // Size each item inside its row
+  const sizedRows = rows.map((indices, rIdx) => {
+    const items = indices.map((photoIndex, cIdx) => {
+      const p = photos[photoIndex];
+      const ar = p.w / Math.max(1, p.h);
+      const scaleVar = 0.92 + (((photoIndex * 7 + rIdx * 3 + cIdx) % 5) * 0.035);
+      const isWide = ar > 1.1;
+      const h = Math.round(baseH * (isWide ? 0.88 : 1.05) * scaleVar);
+      const w = Math.round(h * ar);
+      return { photoIndex, id: p.id, w, h };
+    });
+    const sumW = items.reduce((acc, it) => acc + it.w, 0);
+    const maxH = Math.max(...items.map((it) => it.h));
+    return { items, sumW, maxH };
+  });
+
+  const minRawTileW = Math.max(
+    ...sizedRows.map((r) => r.sumW + r.items.length * gapX),
+    viewportWidth + (mobile ? 320 : 520)
+  );
+  const tileW = Math.ceil(minRawTileW);
+
+  const rawTileH = sizedRows.reduce((acc, r) => acc + r.maxH + gapY, 0);
+  const tileH = Math.ceil(Math.max(rawTileH, viewportHeight + (mobile ? 320 : 480)));
+  const extraYPerRow = (tileH - rawTileH) / Math.max(1, sizedRows.length);
+
+  const cells: PhotoWallCell[] = [];
+  let cursorY = Math.round((gapY + extraYPerRow) * 0.5);
+
+  sizedRows.forEach((row, rIdx) => {
+    const rowGap = (tileW - row.sumW) / Math.max(1, row.items.length);
+    let cursorX = rIdx % 2 === 1 ? rowGap * 0.55 : rowGap * 0.15;
+
+    row.items.forEach((item, cIdx) => {
+      const seed = item.photoIndex * 13 + rIdx * 7 + cIdx * 5;
+      const jitterY = (((seed % 7) - 3) / 3) * Math.min(18, gapY * 0.25);
+      const y = Math.round(cursorY + (row.maxH - item.h) * 0.5 + jitterY);
+      const x = Math.round(cursorX);
+
+      cells.push({
+        photoIndex: item.photoIndex,
+        id: item.id,
+        x,
+        y,
+        w: item.w,
+        h: item.h,
+        z: 0.96 + (seed % 5) * 0.02,
+        fx: ((seed % 9) - 4) * 2.2,
+        fy: (((seed * 3) % 9) - 4) * 2.2,
+        fr: (((seed * 5) % 7) - 3) * 0.35,
+        fd: 11 + (seed % 7),
+        fdl: -((seed * 1.7) % 10),
+      });
+
+      cursorX += item.w + rowGap;
+    });
+
+    cursorY += row.maxH + gapY + extraYPerRow;
+  });
+
+  return { tileW, tileH, cells };
+}
+

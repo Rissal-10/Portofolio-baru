@@ -51,6 +51,8 @@ html{overscroll-behavior-y:none;scrollbar-width:none;font-size:16px;-webkit-font
 html[data-mode="dark"]{background:#0F0E0E}
 html::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}
 body{background:var(--background);color:var(--foreground);font-family:var(--font);overflow-x:clip}
+html.lenis,html.lenis body{height:auto}
+.lenis.lenis-smooth{scroll-behavior:auto!important}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 ul{list-style:none}
@@ -206,7 +208,7 @@ body.ready .fig{opacity:1;transform:translate(-50%,0)}
 .holo__lite.in{opacity:1}
 .holo__lite .hc{transform:translateY(18px) scale(.96);transition:transform .9s cubic-bezier(.16,1,.3,1)}
 .holo__lite.in .hc{transform:none}
-.hc{position:relative;width:min(84vw,calc(80svh * .716),34rem);aspect-ratio:1040/1452;padding:0;border:0;background:none;cursor:pointer;
+.hc{position:relative;--hc-w:min(84vw,calc(80svh * .716),34rem);width:var(--hc-w);aspect-ratio:1040/1452;padding:0;border:0;background:none;cursor:pointer;
   perspective:1100px;touch-action:none;-webkit-tap-highlight-color:transparent;
   --rx:0deg;--ry:0deg;--px:0;--py:0;--lift:0}
 /* the warm light the card sits in. Everything that moves below moves by transform alone:
@@ -221,11 +223,16 @@ body.ready .fig{opacity:1;transform:translate(-50%,0)}
   box-shadow:0 34px 70px -26px rgba(0,0,0,.9),0 4px 14px -6px rgba(0,0,0,.55)}
 .hc__back{transform:rotateY(180deg)}
 .hc__plate,.hc__backimg{position:absolute;inset:0;display:block;width:100%;height:100%}
+.hc__name{position:absolute;left:17.2%;right:17.2%;top:4.9%;height:5.3%;display:grid;place-items:center;padding:0 3%;border-radius:999px;
+  background:linear-gradient(180deg,#FDF8E6 0%,#F5ECD2 58%,#ECE0C0 100%);
+  box-shadow:inset 0 1px 2px rgba(255,255,255,.78),inset 0 -1px 2px rgba(145,112,62,.24);
+  color:#161210;font-family:'Onest',ui-sans-serif,system-ui,sans-serif;font-weight:800;font-size:calc(var(--hc-w) * .0365);letter-spacing:-.025em;line-height:1;white-space:nowrap;
+  text-shadow:0 1px 0 rgba(255,255,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none}
 /* the portrait window: two layers drifting at different speeds, which is what reads as depth */
 .hc__win{position:absolute;left:8.41%;top:14.8%;width:83.18%;height:36.4%;overflow:hidden}
 .hc__win img{position:absolute;left:-8%;top:-8%;width:116%;height:116%;display:block}
 .hc__bg{transform:translate3d(calc(var(--px) * 4.4%),calc(var(--py) * 4.4%),0) scale(1.015)}
-.hc__sub{transform:translate3d(calc(var(--px) * 1.7%),calc(var(--py) * 1.7%),0)}
+.hc__win img.hc__sub{left:47.5%;top:-46%;width:auto;max-width:none;height:205%;object-fit:contain;transform:translate3d(calc(-50% + var(--px) * 1.7%),calc(var(--py) * 1.7%),0)}
 .hc__wsh{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 22px rgba(0,0,0,.45);mix-blend-mode:soft-light;
   background:linear-gradient(100deg,rgba(255,236,206,.16),transparent 42%)}
 /* the foil, the gilt and the specular: each is a window with an oversized sheet inside it,
@@ -508,9 +515,13 @@ html[data-mode="dark"]{
     linear-gradient(180deg,rgba(0,0,0,.05) 0%,transparent 22%,transparent 78%,rgba(0,0,0,.07) 100%),
     linear-gradient(180deg,var(--wall-hi) 0%,var(--wall) 55%);
 }
-/* plaster texture on its own layer: it fades out while you walk through a door, so the zoom stays smooth */
-.doors__tex{position:absolute;inset:0;pointer-events:none;background:url("/images/wall-tex-1.webp"),url("/images/wall-tex-2.webp");background-size:auto,900px 900px;transition:opacity .25s ease}
-.doors.lift .doors__tex,.doors.through .doors__tex{opacity:0}
+@media (min-width:640px){
+  .doors{min-height:100svh;display:flex;flex-direction:column}
+  .doors__pin{flex:1;display:flex;flex-direction:column;justify-content:flex-end}
+}
+/* plaster texture on its own layer: hidden during door zoom so giant tiled bitmaps are not re-rasterized */
+.doors__tex{position:absolute;inset:0;pointer-events:none;background:url("/images/wall-tex-1.webp"),url("/images/wall-tex-2.webp");background-size:auto,900px 900px;transition:opacity .2s ease}
+.doors.lift .doors__tex,.doors.through .doors__tex{display:none!important}
 .hero{z-index:2;box-shadow:0 1px 0 rgba(26,24,24,.1),0 1.75rem 3rem -1.5rem rgba(26,24,24,.3)}
 html[data-mode="dark"] .hero{box-shadow:0 1px 0 rgba(232,228,224,.08),0 1.75rem 3rem -1.25rem rgba(0,0,0,.85)}
 .mbr{display:none}@media (max-width:639.98px){.mbr{display:inline}}
@@ -606,12 +617,18 @@ html[data-mode="dark"]{--room:#050505;--room-sh:rgba(0,0,0,.85)}
 /* a dark room: only the faintest edge where the frame catches the room light */
 .room::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.035),transparent 12%);pointer-events:none}
 /* walking through a door */
-.doors.lift{will-change:transform}
-/* while walking in, the wall and floor carry on past the section's edges, so nothing else shows */
+.doors.lift{will-change:transform;contain:layout style}
+/* while walking in, compact wall wings cover edge shifts without bloating the composited GPU texture */
 .doors.through{overflow:visible;z-index:6}
-.doors.through::before,.doors.through::after{content:"";position:absolute;top:0;bottom:0;width:55vw;pointer-events:none;background:linear-gradient(180deg,var(--wall-hi) 0%,var(--wall) 55%)}
+.doors.through::before,.doors.through::after{content:"";position:absolute;top:0;bottom:0;width:18vw;pointer-events:none;background:linear-gradient(180deg,var(--wall-hi) 0%,var(--wall) 55%)}
 .doors.through::before{right:100%}.doors.through::after{left:100%}
-.doors.through .doors__floor{box-shadow:-55vw 0 0 0 var(--floor),55vw 0 0 0 var(--floor)}
+.doors.through .unit .doorway,.doors.through .casing,.doors.through .door{transition:none!important}
+.doors.lift .dinfo,.doors.through .dinfo{opacity:0!important;transition:opacity .08s ease!important}
+.doors.through .sill,.doors.through .handle__lever::after{filter:none!important}
+.doors.through .unit::before,.doors.through .room::after{display:none!important}
+.doors.through .casing{box-shadow:0 0 0 1px rgba(0,0,0,.08)!important}
+.door-veil{position:fixed;inset:0;z-index:115;pointer-events:none;opacity:0;visibility:hidden;background:var(--room);will-change:opacity}
+.door-veil--dark{background:#050505}
 .passage{position:fixed;z-index:99;background:var(--room);pointer-events:none;will-change:transform}
 .shade{position:fixed;inset:0;z-index:98;pointer-events:none;opacity:0;will-change:opacity;background:var(--room)}
 .veil{position:fixed;inset:0;z-index:100;pointer-events:none;clip-path:inset(50%);transition:clip-path .95s cubic-bezier(.6,0,.35,1)}

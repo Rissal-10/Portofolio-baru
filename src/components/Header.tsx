@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatClockDate, formatClockTime, type RouteView } from '../utils/portfolioLogic';
 
 interface HeaderProps {
@@ -7,6 +7,8 @@ interface HeaderProps {
   onNavigateHome: (sectionId?: string) => void;
   onOpenDoor: (doorIndex: number) => void;
   onOpenContact: () => void;
+  onPreloadDoor?: (doorIndex: number) => void;
+  onPreloadContact?: () => void;
 }
 
 const NAV_ITEMS: Array<{ label: string; action: { type: 'home' } | { type: 'door'; index: number; slug: RouteView } | { type: 'story' } | { type: 'contact' } }> = [
@@ -25,20 +27,66 @@ export function Header({
   onNavigateHome,
   onOpenDoor,
   onOpenContact,
+  onPreloadDoor,
+  onPreloadContact,
 }: HeaderProps) {
+  const hdrRef = useRef<HTMLElement>(null);
   const [stuck, setStuck] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [now, setNow] = useState(() => new Date());
+  const [clock, setClock] = useState(() => {
+    const d = new Date();
+    return { time: formatClockTime(d), date: formatClockDate(d) };
+  });
 
   useEffect(() => {
-    const onScroll = () => setStuck(window.scrollY > 24);
-    onScroll();
+    let last = window.scrollY > 24;
+    setStuck(last);
+    const onScroll = () => {
+      const next = window.scrollY > 24;
+      if (next !== last) {
+        last = next;
+        setStuck(next);
+      }
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, [currentView]);
+  }, []);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const el = hdrRef.current;
+    if (!el) return;
+    let rafId = 0;
+    let lastH = -1;
+    const syncH = () => {
+      rafId = 0;
+      const h = el.offsetHeight || 72;
+      if (h === lastH) return;
+      lastH = h;
+      document.documentElement.style.setProperty('--nav-h', `${h}px`);
+      document.documentElement.style.setProperty('--hdr-h', `${h}px`);
+    };
+    const scheduleSync = () => {
+      if (!rafId) rafId = requestAnimationFrame(syncH);
+    };
+    syncH();
+    const ro = new ResizeObserver(scheduleSync);
+    ro.observe(el);
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      window.removeEventListener('resize', scheduleSync);
+    };
+  }, []);
+
+  // Only re-render when the displayed minute actually changes (instead of every 1s)
+  useEffect(() => {
+    const id = setInterval(() => {
+      const d = new Date();
+      const time = formatClockTime(d);
+      const date = formatClockDate(d);
+      setClock((prev) => (prev.time === time && prev.date === date ? prev : { time, date }));
+    }, 10000);
     return () => clearInterval(id);
   }, []);
 
@@ -68,12 +116,12 @@ export function Header({
     }
   };
 
-  const timeStr = formatClockTime(now);
-  const dateStr = formatClockDate(now);
+  const timeStr = clock.time;
+  const dateStr = clock.date;
 
   return (
     <>
-      <header className={`hdr rv${stuck ? ' stuck' : ''}${away ? ' away' : ''}`}>
+      <header ref={hdrRef} className={`hdr rv${stuck ? ' stuck' : ''}${away ? ' away' : ''}`}>
         <div className="shell hdr__in">
           <nav aria-label="Primary">
             <ul className="nav">
@@ -81,10 +129,16 @@ export function Header({
                 const isActive =
                   (item.action.type === 'home' && currentView === 'home') ||
                   (item.action.type === 'door' && currentView === item.action.slug);
+                const handlePreload = () => {
+                  if (item.action.type === 'door') onPreloadDoor?.(item.action.index);
+                  else if (item.action.type === 'contact') onPreloadContact?.();
+                };
                 return (
                   <li key={item.label}>
                     <button
                       type="button"
+                      onPointerEnter={handlePreload}
+                      onFocus={handlePreload}
                       onClick={() => handleAction(item)}
                       aria-current={isActive ? 'page' : undefined}
                       style={
@@ -154,7 +208,7 @@ export function Header({
         hidden={!menuOpen}
       >
         <div className="shell navm__top">
-          <span className="brand">Rishi Thakor</span>
+          <span className="brand">Muhamad Rizaldhani Darmawan</span>
           <button
             className="close-btn"
             id="navClose"

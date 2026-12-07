@@ -12,8 +12,6 @@ export function StorySection() {
   const chRefs = useRef<Array<HTMLLIElement | null>>([]);
 
   const [activeIdx, setActiveIdx] = useState(0);
-  const [atStart, setAtStart] = useState(true);
-  const [progress, setProgress] = useState(0);
 
   useEffect(() => {
     const sec = secRef.current;
@@ -35,11 +33,17 @@ export function StorySection() {
     let dpr = 1;
     let fgRgb = '26,24,24';
     let raf = 0;
+    let lastActiveIdx = -1;
+    let lastP = -1;
+    let inView = true;
+    let forceDraw = true;
+    let chOffsets: number[] = [];
 
     const readRgb = () => {
       fgRgb =
         getComputedStyle(document.documentElement).getPropertyValue('--fg-rgb').trim() ||
         '26,24,24';
+      forceDraw = true;
     };
 
     const sizeCanvas = () => {
@@ -49,6 +53,7 @@ export function StorySection() {
       ch = Math.max(1, r.height);
       cv.width = Math.round(cw * dpr);
       cv.height = Math.round(ch * dpr);
+      forceDraw = true;
     };
 
     const drawTunnel = (p: number) => {
@@ -59,78 +64,107 @@ export function StorySection() {
       const cy = ch * 0.52;
       const maxR = Math.hypot(cw, ch) * 0.56;
       const rings = 9;
+      ctx.lineWidth = 1;
       for (let i = 0; i < rings; i++) {
         const t = ((i / rings + p * 0.85) % 1 + 1) % 1;
         const r = Math.pow(t, 1.35) * maxR;
         const alpha = (1 - t) * 0.09;
         ctx.strokeStyle = `rgba(${fgRgb},${alpha.toFixed(4)})`;
-        ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.stroke();
       }
-      // Subtle clock ticks
+      // Batch all 24 clock ticks into a single path & stroke call
       const ticks = 24;
       const rot = p * Math.PI * 0.65;
+      const r1 = maxR * 0.34;
       ctx.strokeStyle = `rgba(${fgRgb},0.06)`;
-      ctx.lineWidth = 1;
+      ctx.beginPath();
       for (let i = 0; i < ticks; i++) {
         const a = rot + (i / ticks) * Math.PI * 2;
-        const r1 = maxR * 0.34;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
         const r2 = maxR * (i % 3 === 0 ? 0.42 : 0.37);
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-        ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
-        ctx.stroke();
+        ctx.moveTo(cx + cosA * r1, cy + sinA * r1);
+        ctx.lineTo(cx + cosA * r2, cy + sinA * r2);
       }
+      ctx.stroke();
     };
 
     const measure = () => {
       const items = chRefs.current.filter((x): x is HTMLLIElement => !!x);
       if (!items.length) return;
+      const listTop = list.offsetTop;
       const mark = (el: HTMLLIElement) => {
         const firstChild = el.firstElementChild as HTMLElement | null;
-        return list.offsetTop + el.offsetTop + (firstChild ? firstChild.offsetTop : 0) + 8;
+        return listTop + el.offsetTop + (firstChild ? firstChild.offsetTop : 0) + 8;
       };
       firstY = mark(items[0]);
       lastY = mark(items[items.length - 1]);
+      chOffsets = items.map((el) => listTop + el.offsetTop);
+
       const last = items[items.length - 1];
       const padBot = parseFloat(getComputedStyle(last).paddingBottom) || 0;
-      endY = list.offsetTop + last.offsetTop + last.offsetHeight - padBot;
+      endY = listTop + last.offsetTop + last.offsetHeight - padBot;
 
       for (const el of [rail, dtrack, ttrack]) {
         el.style.setProperty('--r0', `${firstY}px`);
         el.style.setProperty('--rh', `${Math.max(1, endY - firstY)}px`);
       }
       if (window.innerWidth >= 768) sizeCanvas();
+      forceDraw = true;
     };
 
     const update = () => {
       raf = 0;
+      if (!inView && !forceDraw) return;
       const lr = line.getBoundingClientRect();
       const mid = window.innerHeight * 0.5;
       const y = mid - lr.top;
       const p = computeStoryProgress(y, firstY, lastY);
 
+      if (!forceDraw && Math.abs(p - lastP) < 0.0002) return;
+      lastP = p;
+      forceDraw = false;
+
       sec.style.setProperty('--p', p.toFixed(4));
       sec.style.setProperty('--warm', p.toFixed(3));
-      setProgress(p);
-      setAtStart(p < 0.002);
+      sec.classList.toggle('at-start', p < 0.002);
 
       let idx = 0;
-      for (let k = 0; k < STORY_CHAPTERS.length; k++) {
-        const el = chRefs.current[k];
-        if (el && lr.top + list.offsetTop + el.offsetTop < mid + 40) {
+      for (let k = 0; k < chOffsets.length; k++) {
+        if (lr.top + chOffsets[k] < mid + 40) {
           idx = k;
         }
       }
-      setActiveIdx(idx);
+      if (idx !== lastActiveIdx) {
+        lastActiveIdx = idx;
+        setActiveIdx(idx);
+      }
       drawTunnel(p);
     };
 
     const schedule = () => {
+      if (!inView && !forceDraw) return;
       if (!raf) raf = requestAnimationFrame(update);
     };
+
+    const onResize = () => {
+      measure();
+      schedule();
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        inView = entries.some((e) => e.isIntersecting);
+        if (inView) {
+          forceDraw = true;
+          schedule();
+        }
+      },
+      { rootMargin: '220px 0px' }
+    );
+    io.observe(sec);
 
     const mo = new MutationObserver(() => {
       readRgb();
@@ -141,21 +175,17 @@ export function StorySection() {
     readRgb();
     measure();
     update();
-    document.fonts?.ready.then(() => {
-      measure();
-      schedule();
-    });
+    document.fonts?.ready.then(onResize);
 
     window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', () => {
-      measure();
-      schedule();
-    });
+    window.addEventListener('resize', onResize, { passive: true });
 
     return () => {
       cancelAnimationFrame(raf);
+      io.disconnect();
       mo.disconnect();
       window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', onResize);
     };
   }, []);
 
@@ -167,9 +197,9 @@ export function StorySection() {
       id="about"
       ref={secRef}
       data-ch={activeIdx}
-      className={`story${atStart ? ' at-start' : ''}${currentChapter.isNow ? ' is-now' : ''}`}
+      className={`story at-start${currentChapter.isNow ? ' is-now' : ''}`}
       aria-labelledby="storyTitle"
-      style={{ '--n': STORY_CHAPTERS.length, '--p': progress } as React.CSSProperties}
+      style={{ '--n': STORY_CHAPTERS.length } as React.CSSProperties}
     >
       <div className="story__amb" aria-hidden="true">
         <i />

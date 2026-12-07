@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Rishi Thakor — Freelance Web &amp; App Developer, UI/UX Designer</title>
+    <title>Muhamad Rizaldhani Darmawan — Freelance Web &amp; App Developer, UI/UX Designer</title>
     <meta
       name="description"
       content="Freelance developer and designer building websites, iOS apps and brand design for clients in the US, UK and worldwide. Working remotely, replies within 5 hours."
     />
-    <meta property="og:title" content="Rishi Thakor — Freelance Web & App Developer, UI/UX Designer" />
+    <meta property="og:title" content="Muhamad Rizaldhani Darmawan — Freelance Web & App Developer, UI/UX Designer" />
     <meta
       property="og:description"
       content="Freelance developer and designer building websites, iOS apps and brand design for clients in the US, UK and worldwide."
@@ -40,6 +40,15 @@
         if (localStorage.getItem('rishi-mode') === 'dark') {
           document.documentElement.dataset.mode = 'dark';
           document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#1A1818');
+        }
+        var p = location.pathname.replace(/\/+$/, '') || '/';
+        if (p === '/' || p === '/home') {
+          var l = document.createElement('link');
+          l.rel = 'preload';
+          l.as = 'image';
+          l.fetchPriority = 'high';
+          l.href = '/assets/aistudio/WhatsApp_Image_2024-10-14_at_21.28.47_520f2820-Photoroom_f825c281.png';
+          document.head.appendChild(l);
         }
       } catch (e) {}
     </script>

@@ -14,7 +14,7 @@ interface ContactModalProps {
   onClose: () => void;
 }
 
-const CONTACT_EMAIL = ['rishithakor218', 'gmail.com'].join('@');
+const CONTACT_EMAIL = ['muhrizaldhanidarmawan', 'gmail.com'].join('@');
 
 function makeInitialState(): ContactFormState {
   let currency: CurrencyCode = 'USD';

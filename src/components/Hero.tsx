@@ -9,6 +9,8 @@ interface HeroProps {
 }
 
 export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps) {
+  const heroRef = useRef<HTMLElement>(null);
+  const heroInViewRef = useRef(true);
   const figRef = useRef<HTMLDivElement>(null);
   const figImgRef = useRef<HTMLImageElement>(null);
   const figCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -21,6 +23,20 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
   const [skillIndex, setSkillIndex] = useState(0);
   const [ringsCount, setRingsCount] = useState(14);
   const [calW, setCalW] = useState('14.2em');
+
+  // Track whether Hero is visible so off-screen flip animations and pointermove reads pause completely
+  useEffect(() => {
+    const heroEl = heroRef.current;
+    if (!heroEl || !('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        heroInViewRef.current = entries.some((e) => e.isIntersecting);
+      },
+      { rootMargin: '120px 0px' }
+    );
+    io.observe(heroEl);
+    return () => io.disconnect();
+  }, []);
 
   // Measure longest skill string and compute spiral calendar width + ring count
   useEffect(() => {
@@ -76,8 +92,8 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
 
     const flip = () => {
       if (!active) return;
-      if (document.hidden) {
-        timer = window.setTimeout(flip, 600);
+      if (document.hidden || !heroInViewRef.current) {
+        timer = window.setTimeout(flip, 700);
         return;
       }
       const next = (current + 1) % SKILLS.length;
@@ -156,7 +172,7 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
     };
   }, [ready]);
 
-  // LiquidReveal color-trail canvas over B&W portrait
+  // LiquidReveal color-trail canvas over B&W portrait (optimized: reuses base image, pre-rendered brush stamp, viewport-gated)
   useEffect(() => {
     const stage = figRef.current;
     const base = figImgRef.current;
@@ -182,13 +198,7 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
     const [colC, colX] = mk();
     const [mask, mX] = mk();
     const [tmp, tX] = mk();
-
-    const PHOTO_SRC =
-      '/assets/aistudio/WhatsApp_Image_2024-10-14_at_21.28.47_520f2820-Photoroom_f825c281.png';
-    const bwImg = new Image();
-    const colImg = new Image();
-    bwImg.src = PHOTO_SRC;
-    colImg.src = PHOTO_SRC;
+    const [brushC, brushX] = mk();
 
     let W = 1;
     let H = 1;
@@ -199,6 +209,23 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
     let running = false;
     let showing = false;
     let raf = 0;
+    let lastTs = 0;
+    let cachedRect = stage.getBoundingClientRect();
+    let rectDirty = true;
+
+    const buildBrushStamp = () => {
+      const size = Math.max(2, Math.ceil(radius * 2));
+      brushC.width = size;
+      brushC.height = size;
+      const half = size / 2;
+      const g = brushX.createRadialGradient(half, half, 0, half, half, radius);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.55, 'rgba(255,255,255,.82)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      brushX.clearRect(0, 0, size, size);
+      brushX.fillStyle = g;
+      brushX.fillRect(0, 0, size, size);
+    };
 
     const fitDraw = (x: CanvasRenderingContext2D, img: HTMLImageElement, grayscale = false) => {
       x.clearRect(0, 0, W, H);
@@ -212,6 +239,12 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
       x.restore();
     };
 
+    const drawSources = () => {
+      if (!base.complete || !base.naturalWidth) return;
+      fitDraw(bwX, base, true);
+      fitDraw(colX, base, false);
+    };
+
     const hide = () => {
       showing = false;
       base.style.visibility = '';
@@ -220,30 +253,25 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
     };
 
     const measure = () => {
-      const r = stage.getBoundingClientRect();
-      W = Math.max(1, Math.round(r.width * dpr));
-      H = Math.max(1, Math.round(r.height * dpr));
+      cachedRect = stage.getBoundingClientRect();
+      rectDirty = false;
+      W = Math.max(1, Math.round(cachedRect.width * dpr));
+      H = Math.max(1, Math.round(cachedRect.height * dpr));
       for (const c of [canvas, bwC, colC, mask, tmp]) {
         c.width = W;
         c.height = H;
       }
       radius = brushRadius * dpr;
-      fitDraw(bwX, bwImg, true);
-      fitDraw(colX, colImg, false);
+      buildBrushStamp();
+      drawSources();
       hide();
     };
 
-    bwImg.onload = () => fitDraw(bwX, bwImg, true);
-    colImg.onload = () => fitDraw(colX, colImg, false);
+    const onBaseLoad = () => drawSources();
+    base.addEventListener('load', onBaseLoad);
 
-    const stamp = (x: number, y: number) => {
-      const g = mX.createRadialGradient(x, y, 0, x, y, radius);
-      g.addColorStop(0, 'rgba(255,255,255,1)');
-      g.addColorStop(0.55, 'rgba(255,255,255,.82)');
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      mX.globalCompositeOperation = 'source-over';
-      mX.fillStyle = g;
-      mX.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    const onScrollDirty = () => {
+      rectDirty = true;
     };
 
     const render = () => {
@@ -272,21 +300,37 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
       }
     };
 
-    const frame = () => {
+    const frame = (now: number) => {
+      if (document.hidden || !heroInViewRef.current) {
+        hide();
+        running = false;
+        lastTs = 0;
+        return;
+      }
+      const dt = lastTs ? Math.min(0.05, (now - lastTs) / 1000) : 1 / 60;
+      lastTs = now;
+      const stepScale = dt * 60;
+
       const drawing = points.length > 0;
       if (drawing) idle = 0;
-      else idle++;
+      else idle += stepScale;
       if (idle >= 120) {
         hide();
         running = false;
+        lastTs = 0;
         return;
       }
-      const fade = drawing ? decay : Math.min(decay + idle * 0.004, 0.5);
+      const baseFade = drawing ? decay : Math.min(decay + idle * 0.004, 0.5);
+      const fade = 1 - Math.pow(1 - baseFade, stepScale);
       mX.globalCompositeOperation = 'destination-out';
-      mX.fillStyle = `rgba(0,0,0,${fade})`;
+      mX.fillStyle = `rgba(0,0,0,${fade.toFixed(4)})`;
       mX.fillRect(0, 0, W, H);
       if (drawing) {
-        for (const p of points) stamp(p.x, p.y);
+        mX.globalCompositeOperation = 'source-over';
+        const half = brushC.width / 2;
+        for (const p of points) {
+          mX.drawImage(brushC, p.x - half, p.y - half);
+        }
         points.length = 0;
       }
       render();
@@ -295,10 +339,13 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
     };
 
     const onMove = (e: PointerEvent) => {
-      if (!colImg.naturalWidth || !bwImg.naturalWidth) return;
-      const r = stage.getBoundingClientRect();
-      const x = (e.clientX - r.left) * dpr;
-      const y = (e.clientY - r.top) * dpr;
+      if (!heroInViewRef.current || !base.naturalWidth) return;
+      if (rectDirty) {
+        cachedRect = stage.getBoundingClientRect();
+        rectDirty = false;
+      }
+      const x = (e.clientX - cachedRect.left) * dpr;
+      const y = (e.clientY - cachedRect.top) * dpr;
       if (x < -radius || y < -radius || x > W + radius || y > H + radius) {
         last = null;
         return;
@@ -308,7 +355,7 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
         const dy = y - last.y;
         const dist = Math.hypot(dx, dy);
         const stepSize = Math.max(radius * 0.3, 1);
-        const n = Math.min(Math.ceil(dist / stepSize), 60);
+        const n = Math.min(Math.ceil(dist / stepSize), 48);
         for (let i = 1; i <= n; i++) {
           points.push({ x: last.x + (dx * i) / n, y: last.y + (dy * i) / n });
         }
@@ -319,18 +366,33 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
       if (!running) {
         running = true;
         idle = 0;
+        lastTs = 0;
         raf = requestAnimationFrame(frame);
       }
     };
 
+    let measureRaf = 0;
+    const scheduleMeasure = () => {
+      if (!measureRaf) {
+        measureRaf = requestAnimationFrame(() => {
+          measureRaf = 0;
+          measure();
+        });
+      }
+    };
+
     window.addEventListener('pointermove', onMove, { passive: true });
-    const ro = new ResizeObserver(measure);
+    window.addEventListener('scroll', onScrollDirty, { passive: true });
+    const ro = new ResizeObserver(scheduleMeasure);
     ro.observe(stage);
     measure();
 
     return () => {
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(measureRaf);
+      base.removeEventListener('load', onBaseLoad);
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('scroll', onScrollDirty);
       ro.disconnect();
     };
   }, []);
@@ -341,7 +403,7 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
   const nextNo = formatCalendarCounter((skillIndex + 1) % SKILLS.length, SKILLS.length);
 
   return (
-    <section id="home" className="hero" aria-label="Introduction">
+    <section id="home" ref={heroRef} className="hero" aria-label="Introduction">
       <div className="hero__bg" />
       <div className="hero__vig" />
 
@@ -358,7 +420,7 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
             id="figBase"
             ref={figImgRef}
             src="/assets/aistudio/WhatsApp_Image_2024-10-14_at_21.28.47_520f2820-Photoroom_f825c281.png"
-            alt="Rishi Thakor portrait"
+            alt="Muhamad Rizaldhani Darmawan portrait"
             decoding="async"
             fetchPriority="high"
             referrerPolicy="no-referrer"
@@ -382,15 +444,15 @@ export function Hero({ ready, onOpenHolo, onOpenContact, onSeeWork }: HeroProps)
       <div className="shell hero__content">
         <div className="hero__left">
           <p className="eyebrow rv" style={{ '--d': '200ms' } as React.CSSProperties}>
-            Independent Freelancer
+            Muhamad Rizaldhani Darmawan · Independent Freelancer
           </p>
           <h1 className="h1">
             <span className="sr-only">
-              Hi, I&apos;m Rishi. I am a photographer, graphic designer, UI/UX designer and developer.
+              Hi, I&apos;m Muhamad Rizaldhani Darmawan. I am a photographer, graphic designer, UI/UX designer and developer.
             </span>
             <span aria-hidden="true">
               <span className="line">
-                <span style={{ '--d': '250ms' } as React.CSSProperties}>Hi, I&apos;m Rishi.</span>
+                <span style={{ '--d': '250ms' } as React.CSSProperties}>Hi, I&apos;m Rizaldhani.</span>
               </span>
               <span className="line">
                 <span className="soft" style={{ '--d': '370ms' } as React.CSSProperties}>

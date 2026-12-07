@@ -7,7 +7,16 @@ import {
   useRef,
   useState,
 } from 'react';
+import {
+  computeDoorScrollDuration,
+  computeDoorZoomScale,
+  easeInOutCubic,
+  fadeDoorVeil,
+  setDoorVeilImmediate,
+  smoothstep,
+} from '../utils/doorVeil';
 import { DOORS, type RouteView } from '../utils/portfolioLogic';
+import { scrollToTarget } from '../utils/smoothScroll';
 
 export interface DoorsHandle {
   openDoor: (index: number) => void;
@@ -23,18 +32,42 @@ interface DoorsSectionProps {
   onFlowComplete?: () => void;
   onEnterRoute: (slug: RouteView) => void;
   onWalkStateChange?: (walking: boolean) => void;
+  onPreloadDoor?: (index: number) => void;
+}
+
+function measureDoorwayTarget(unitEl: HTMLLIElement, sec: HTMLElement) {
+  const opening = unitEl.querySelector('.opening')?.getBoundingClientRect();
+  if (!opening || opening.width < 4 || opening.height < 4) return null;
+
+  // Target the warm open doorway interior (right 76% of the arched cavity) so camera glide
+  // stays rock-steady even while the door leaf is still finishing its swing.
+  const gw = Math.max(opening.width * 0.76, 10);
+  const gh = opening.height;
+  const cx = opening.left + opening.width * 0.62;
+  const cy = opening.top + gh * 0.5;
+  const sr = sec.getBoundingClientRect();
+
+  return {
+    originX: cx - sr.left,
+    originY: cy - sr.top,
+    tx: window.innerWidth / 2 - cx,
+    ty: window.innerHeight / 2 - cy,
+    sEnd: computeDoorZoomScale(window.innerWidth, window.innerHeight, gw, gh),
+  };
 }
 
 export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function DoorsSection(
-  { pendingFlow, onFlowComplete, onEnterRoute, onWalkStateChange },
+  { pendingFlow, onFlowComplete, onEnterRoute, onWalkStateChange, onPreloadDoor },
   ref
 ) {
   const secRef = useRef<HTMLElement>(null);
   const wallRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLUListElement>(null);
   const infoRef = useRef<HTMLDivElement>(null);
   const badgeRef = useRef<HTMLDivElement>(null);
   const unitRefs = useRef<Array<HTMLLIElement | null>>([]);
   const doorRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const shadeRefs = useRef<Array<HTMLSpanElement | null>>([]);
 
   const [activeDoor, setActiveDoor] = useState<number>(-1);
   const [infoVisible, setInfoVisible] = useState(false);
@@ -46,7 +79,13 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
   const [secretRevealed, setSecretRevealed] = useState(false);
   const [mobileIdx, setMobileIdx] = useState(0);
 
+  const secretRevealedRef = useRef(false);
   const busyRef = useRef(false);
+  const hoveringDoorRef = useRef(false);
+  const canHoverRef = useRef(false);
+  const timersRef = useRef<number[]>([]);
+  const scrollTimerRef = useRef<number>(0);
+  const zoomRafRef = useRef<number>(0);
   const springsRef = useRef<
     Array<{ set: (target: number) => void; snap: (val: number) => void; cancel: () => void }>
   >([]);
@@ -56,35 +95,62 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
   onFlowCompleteRef.current = onFlowComplete;
   const onWalkStateChangeRef = useRef(onWalkStateChange);
   onWalkStateChangeRef.current = onWalkStateChange;
+  const onPreloadDoorRef = useRef(onPreloadDoor);
+  onPreloadDoorRef.current = onPreloadDoor;
 
-  // Initialize springs before any layout choreography uses them
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
+  // Clean up any pending timers/RAFs on unmount
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => clearTimeout(id));
+      timersRef.current = [];
+      clearTimeout(scrollTimerRef.current);
+      cancelAnimationFrame(zoomRafRef.current);
+    };
+  }, []);
+
+  // Initialize door hinge springs before any layout choreography uses them
   useLayoutEffect(() => {
-    const ANG = 70;
+    const ANG = 72;
     const created = DOORS.map((_, idx) => {
       let x = 0;
       let v = 0;
       let target = 0;
       let raf = 0;
+      let lastTs = 0;
 
       const render = (val: number) => {
         const doorEl = doorRefs.current[idx];
-        const unitEl = unitRefs.current[idx];
+        const shadeEl = shadeRefs.current[idx];
         const clamped = Math.max(0, val);
-        if (doorEl) doorEl.style.transform = `rotateY(${clamped * ANG}deg)`;
-        if (unitEl) unitEl.style.setProperty('--o', clamped.toFixed(4));
+        if (doorEl) doorEl.style.transform = `rotateY(${(clamped * ANG).toFixed(2)}deg)`;
+        // Mutate opacity directly on .door__shade instead of setting a CSS variable on .unit,
+        // avoiding full subtree style recalculation during zoomed GPU transforms.
+        if (shadeEl) shadeEl.style.opacity = (clamped * 0.5).toFixed(3);
       };
 
-      const step = () => {
-        const dt = 1 / 60;
-        const a = 120 * (target - x) - 14 * v;
+      const step = (now: number) => {
+        const dt = lastTs ? Math.min(0.032, (now - lastTs) / 1000) : 1 / 60;
+        lastTs = now;
+        // Crisp, silky critically-damped hinge physics that settles cleanly before zoom begins
+        const a = 240 * (target - x) - 24 * v;
         v += a * dt;
         x += v * dt;
         render(x);
-        if (Math.abs(target - x) < 0.001 && Math.abs(v) < 0.001) {
+        if (Math.abs(target - x) < 0.012 && Math.abs(v) < 0.02) {
           x = target;
           v = 0;
           render(x);
           raf = 0;
+          lastTs = 0;
           return;
         }
         raf = requestAnimationFrame(step);
@@ -94,7 +160,10 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
       return {
         set(t: number) {
           target = t;
-          if (!raf) raf = requestAnimationFrame(step);
+          if (!raf) {
+            lastTs = 0;
+            raf = requestAnimationFrame(step);
+          }
         },
         snap(val: number) {
           cancelAnimationFrame(raf);
@@ -145,20 +214,50 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
     return () => io.disconnect();
   }, [pendingFlow]);
 
-  // Mobile scroll index tracking
+  // Mobile pinned horizontal glide & dot index sync
   useEffect(() => {
-    const onScroll = () => {
-      if (window.innerWidth > 639.98) return;
+    let rafId = 0;
+    let lastIdx = -1;
+
+    const syncMobile = () => {
+      rafId = 0;
+      const row = rowRef.current;
+      if (window.innerWidth > 639.98) {
+        if (row && row.style.transform) row.style.transform = '';
+        return;
+      }
       const sec = secRef.current;
-      if (!sec) return;
+      if (!sec || !row) return;
       const rect = sec.getBoundingClientRect();
       const total = Math.max(1, sec.offsetHeight - window.innerHeight);
       const prog = Math.min(1, Math.max(0, -rect.top / total));
-      const idx = Math.min(3, Math.floor(prog * 4));
-      setMobileIdx(idx);
+
+      const first = unitRefs.current[0];
+      const last = unitRefs.current[3];
+      if (first && last) {
+        const span = Math.max(0, last.offsetLeft - first.offsetLeft);
+        row.style.transform = `translate3d(${(-prog * span).toFixed(2)}px, 0, 0)`;
+      }
+
+      const idx = Math.min(3, Math.round(prog * 3));
+      if (idx !== lastIdx) {
+        lastIdx = idx;
+        setMobileIdx(idx);
+      }
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+
+    const scheduleSync = () => {
+      if (!rafId) rafId = requestAnimationFrame(syncMobile);
+    };
+
+    syncMobile();
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const positionInfoForDoor = useCallback((idx: number) => {
@@ -196,8 +295,7 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
   const handleHoverDoor = useCallback(
     (idx: number) => {
       if (busyRef.current) return;
-      const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-      if (!canHover) return;
+      if (!canHoverRef.current) return;
 
       if (idx < 0) {
         setActiveDoor(-1);
@@ -206,6 +304,7 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
         return;
       }
 
+      onPreloadDoorRef.current?.(idx);
       setActiveDoor(idx);
       springsRef.current.forEach((s, k) => s.set(k === idx ? 0.1 : 0));
       requestAnimationFrame(() => {
@@ -216,18 +315,29 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
     [positionInfoForDoor]
   );
 
-  // Floating "Click to enter" badge
+  // Floating "Click to enter" badge — only updates transform while actively hovering a door
   useEffect(() => {
-    const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    if (!canHover) return;
+    const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
+    canHoverRef.current = mq.matches;
+    const onMq = (e: MediaQueryListEvent) => {
+      canHoverRef.current = e.matches;
+    };
+    mq.addEventListener?.('change', onMq);
+
     const badge = badgeRef.current;
-    if (!badge) return;
+    if (!badge) {
+      return () => mq.removeEventListener?.('change', onMq);
+    }
 
     const move = (e: PointerEvent) => {
+      if (!hoveringDoorRef.current) return;
       badge.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
     };
     window.addEventListener('pointermove', move, { passive: true });
-    return () => window.removeEventListener('pointermove', move);
+    return () => {
+      mq.removeEventListener?.('change', onMq);
+      window.removeEventListener('pointermove', move);
+    };
   }, []);
 
   const enterDoor = useCallback(
@@ -239,82 +349,98 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
       const sec = secRef.current;
       const unitEl = unitRefs.current[idx];
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const isDarkroom = Boolean(doorSpec.secret);
 
+      onPreloadDoorRef.current?.(idx);
       busyRef.current = true;
-      onWalkStateChange?.(true);
+      onWalkStateChangeRef.current?.(true);
       setActiveDoor(-1);
       setInfoVisible(false);
+      unitEl?.classList.remove('on');
       badgeRef.current?.classList.remove('on');
-
-      if (doorSpec.secret) setSecretRevealed(true);
 
       springsRef.current.forEach((s, k) => {
         if (k !== idx) s.set(0);
       });
 
-      unitEl?.classList.add('press');
-      setTimeout(() => unitEl?.classList.remove('press'), 320);
-
-      setTimeout(() => {
-        springsRef.current[idx]?.set(1);
-      }, reduced ? 0 : 140);
-
-      setTimeout(() => {
+      const beginOpenSequence = () => {
         if (!sec || !unitEl || reduced) {
           busyRef.current = false;
-          onWalkStateChange?.(false);
+          onWalkStateChangeRef.current?.(false);
           onEnterRoute(doorSpec.slug);
           return;
         }
 
-        const opening = unitEl.querySelector('.opening')?.getBoundingClientRect();
-        const doorRect = unitEl.querySelector('.door')?.getBoundingClientRect();
-        if (!opening || !doorRect) {
-          busyRef.current = false;
-          onWalkStateChange?.(false);
-          onEnterRoute(doorSpec.slug);
-          return;
-        }
+        // Pre-promote GPU layer during handle press so zoom starts with zero frame-0 hitch
+        sec.classList.add('lift');
+        unitEl.classList.add('press');
+        schedule(() => unitEl.classList.remove('press'), 200);
 
-        const gapL = Math.min(Math.max(doorRect.right, opening.left), opening.right - 6);
-        const gw = Math.max(opening.right - gapL, 10);
-        const gh = opening.height;
-        const cx = (gapL + opening.right) / 2;
-        const cy = opening.top + gh * 0.5;
-        const sr = sec.getBoundingClientRect();
+        // Swing door crisply open right as the handle dips
+        schedule(() => {
+          springsRef.current[idx]?.set(1);
+        }, 60);
 
-        sec.style.transformOrigin = `${cx - sr.left}px ${cy - sr.top}px`;
-        sec.classList.add('through', 'lift');
-
-        const tx = window.innerWidth / 2 - cx;
-        const ty = window.innerHeight / 2 - cy;
-        const sEnd = Math.min(26, Math.max(window.innerWidth / gw, window.innerHeight / gh) * 1.12);
-        const t0 = performance.now();
-        const D = 850;
-        const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
-
-        const step = (now: number) => {
-          const p = Math.min(1, (now - t0) / D);
-          const e = ease(p);
-          const sc = Math.exp(Math.log(sEnd) * e);
-          const f = Math.min(1, e * 1.6);
-          sec.style.transform = `translate(${tx * f}px, ${ty * f}px) scale(${sc})`;
-          if (p < 1) {
-            requestAnimationFrame(step);
-          } else {
-            sec.style.transform = '';
-            sec.style.transformOrigin = '';
-            sec.classList.remove('through', 'lift');
-            springsRef.current.forEach((s) => s.set(0));
+        // Freeze the 3D door leaf right as it reaches full open so the high-scale GPU zoom
+        // runs with zero preserve-3d child re-rasterization per frame.
+        schedule(() => {
+          springsRef.current[idx]?.snap(1);
+          const target = measureDoorwayTarget(unitEl, sec);
+          if (!target) {
+            sec.classList.remove('lift');
             busyRef.current = false;
-            onWalkStateChange?.(false);
+            onWalkStateChangeRef.current?.(false);
             onEnterRoute(doorSpec.slug);
+            return;
           }
-        };
-        requestAnimationFrame(step);
-      }, reduced ? 0 : 520);
+
+          sec.style.transformOrigin = `${target.originX.toFixed(2)}px ${target.originY.toFixed(2)}px`;
+          sec.classList.add('through');
+
+          const D = 560;
+          const logScale = Math.log(target.sEnd);
+          let t0 = 0;
+
+          const step = (now: number) => {
+            if (!t0) t0 = now;
+            const p = Math.min(1, (now - t0) / D);
+            const e = easeInOutCubic(p);
+            const sc = Math.exp(logScale * e);
+            const f = Math.min(1, e * 1.45);
+
+            sec.style.transform = `translate3d(${(target.tx * f).toFixed(2)}px, ${(target.ty * f).toFixed(2)}px, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`;
+
+            // Dissolve seamlessly into the solid room light over the final 44% of zoom
+            if (p > 0.52) {
+              setDoorVeilImmediate(smoothstep(0.52, 0.96, p), isDarkroom);
+            }
+
+            if (p < 1) {
+              zoomRafRef.current = requestAnimationFrame(step);
+            } else {
+              zoomRafRef.current = 0;
+              // Hold the veil at 100% and keep the zoomed-in transform until the route swaps
+              // so there is never a 1-frame flash of the unzoomed hallway.
+              setDoorVeilImmediate(1, isDarkroom);
+              onEnterRoute(doorSpec.slug);
+            }
+          };
+
+          zoomRafRef.current = requestAnimationFrame(step);
+        }, 300);
+      };
+
+      // If entering the secret 5th door while hidden, slide it into view first
+      if (doorSpec.secret && !secretRevealedRef.current) {
+        secretRevealedRef.current = true;
+        setSecretRevealed(true);
+        sec?.classList.add('reveal');
+        schedule(beginOpenSequence, reduced ? 0 : 420);
+      } else {
+        beginOpenSequence();
+      }
     },
-    [onEnterRoute, onWalkStateChange]
+    [onEnterRoute, schedule]
   );
 
   enterDoorRef.current = enterDoor;
@@ -323,23 +449,31 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
     ref,
     () => ({
       openDoor(index: number) {
+        if (busyRef.current) return;
         const sec = secRef.current;
         if (!sec) return;
+        clearTimeout(scrollTimerRef.current);
+
         const mt = parseFloat(getComputedStyle(sec).marginTop) || 0;
         const targetTop = sec.getBoundingClientRect().top + window.scrollY + Math.max(0, -mt);
         const dist = Math.abs(window.scrollY - targetTop);
-        if (dist > 30) {
-          window.scrollTo({ top: targetTop, behavior: 'smooth' });
-          setTimeout(() => enterDoor(index), 520);
+        const dur = computeDoorScrollDuration(dist);
+
+        if (dur > 0) {
+          scrollToTarget(targetTop, { duration: dur });
+          scrollTimerRef.current = window.setTimeout(() => {
+            scrollTimerRef.current = 0;
+            enterDoorRef.current(index);
+          }, Math.round(dur * 1000) + 25);
         } else {
-          enterDoor(index);
+          enterDoorRef.current(index);
         }
       },
     }),
-    [enterDoor]
+    []
   );
 
-  // When returning from inside a door (exit current door, optionally enter next door)
+  // Returning from inside a door: step smoothly backward out of the doorway, then optionally enter the next door
   useLayoutEffect(() => {
     if (!pendingFlow) return;
     const sec = secRef.current;
@@ -348,26 +482,38 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
     const { fromIndex, toIndex } = pendingFlow;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // Reset any prior transform & ensure doors wall is immediately visible and aligned below Hero
+    // Reset any prior transform & align hallway cleanly in BOTH native scroll and Lenis
     sec.style.transform = '';
     sec.style.transformOrigin = '';
     sec.classList.remove('pre', 'through', 'lift');
     sec.classList.add('in');
     const mt = parseFloat(getComputedStyle(sec).marginTop) || 0;
-    window.scrollTo({ top: sec.offsetTop + Math.max(0, -mt), behavior: 'auto' });
+    const targetTop = sec.offsetTop + Math.max(0, -mt);
+    window.scrollTo({ top: targetTop, behavior: 'auto' });
+    scrollToTarget(targetTop, { immediate: true });
 
     if (fromIndex === null || fromIndex < 0 || !unitRefs.current[fromIndex] || reduced) {
       onFlowCompleteRef.current?.();
       if (toIndex !== null && toIndex >= 0) {
-        const t = window.setTimeout(() => enterDoorRef.current(toIndex), reduced ? 0 : 120);
-        return () => clearTimeout(t);
+        let cancelled = false;
+        void fadeDoorVeil(0, reduced ? 0 : 220).then(() => {
+          if (!cancelled) enterDoorRef.current(toIndex);
+        });
+        return () => {
+          cancelled = true;
+        };
       }
+      void fadeDoorVeil(0, reduced ? 0 : 240);
+      onWalkStateChangeRef.current?.(false);
       return;
     }
 
     const fromUnit = unitRefs.current[fromIndex]!;
     const fromDoor = DOORS[fromIndex];
+    const isDarkroom = Boolean(fromDoor?.secret);
+
     if (fromDoor?.secret) {
+      secretRevealedRef.current = true;
       sec.classList.add('reveal');
       setSecretRevealed(true);
     }
@@ -375,60 +521,58 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
     busyRef.current = true;
     onWalkStateChangeRef.current?.(true);
 
-    // Snap door open synchronously so opening/door rects match zoomed-in room state
+    // Snap door open synchronously before paint so the doorway frame aligns behind the veil
     springsRef.current[fromIndex]?.snap(1);
-    fromUnit.classList.add('on');
+    fromUnit.classList.remove('on');
 
-    const opening = fromUnit.querySelector('.opening')?.getBoundingClientRect();
-    const doorRect = fromUnit.querySelector('.door')?.getBoundingClientRect();
-    if (!opening || !doorRect) {
+    const target = measureDoorwayTarget(fromUnit, sec);
+    if (!target) {
       springsRef.current[fromIndex]?.snap(0);
-      fromUnit.classList.remove('on');
       busyRef.current = false;
+      void fadeDoorVeil(0, 220);
       onWalkStateChangeRef.current?.(false);
       onFlowCompleteRef.current?.();
       if (toIndex !== null && toIndex >= 0) enterDoorRef.current(toIndex);
       return;
     }
 
-    const gapL = Math.min(Math.max(doorRect.right, opening.left), opening.right - 6);
-    const gw = Math.max(opening.right - gapL, 10);
-    const gh = opening.height;
-    const cx = (gapL + opening.right) / 2;
-    const cy = opening.top + gh * 0.5;
-    const sr = sec.getBoundingClientRect();
-
-    sec.style.transformOrigin = `${cx - sr.left}px ${cy - sr.top}px`;
+    sec.style.transformOrigin = `${target.originX.toFixed(2)}px ${target.originY.toFixed(2)}px`;
     sec.classList.add('through', 'lift');
+    sec.style.transform = `translate3d(${target.tx.toFixed(2)}px, ${target.ty.toFixed(2)}px, 0) scale3d(${target.sEnd.toFixed(4)}, ${target.sEnd.toFixed(4)}, 1)`;
 
-    const tx = window.innerWidth / 2 - cx;
-    const ty = window.innerHeight / 2 - cy;
-    const sEnd = Math.min(26, Math.max(window.innerWidth / gw, window.innerHeight / gh) * 1.12);
-
-    // Apply initial zoomed-in transform before browser paints
-    sec.style.transform = `translate(${tx}px, ${ty}px) scale(${sEnd})`;
+    // Keep veil solid until first animated frame starts pulling back
+    setDoorVeilImmediate(1, isDarkroom);
 
     let rafId = 0;
-    let closeStarted = false;
     let nextTimer = 0;
-    const t0 = performance.now();
-    const D = 780;
-    const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+    let closeStarted = false;
+    let veilCleared = false;
+    let t0 = 0;
+    const D = toIndex !== null ? 520 : 600;
+    const logScale = Math.log(target.sEnd);
 
     const stepOut = (now: number) => {
+      if (!t0) t0 = now;
       const elapsed = Math.min(1, (now - t0) / D);
-      // Reverse p from 1 -> 0
       const p = 1 - elapsed;
-      const e = ease(p);
-      const sc = Math.exp(Math.log(sEnd) * e);
-      const f = Math.min(1, e * 1.6);
-      sec.style.transform = `translate(${tx * f}px, ${ty * f}px) scale(${sc})`;
+      const e = easeInOutCubic(p);
+      const sc = Math.exp(logScale * e);
+      const f = Math.min(1, e * 1.45);
 
-      // Halfway through stepping back into the hallway, close the previous door & bring back header
-      if (!closeStarted && elapsed >= 0.35) {
+      sec.style.transform = `translate3d(${(target.tx * f).toFixed(2)}px, ${(target.ty * f).toFixed(2)}px, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`;
+
+      // Smoothly melt the room veil away during the first 38% of stepping out
+      if (elapsed <= 0.38) {
+        setDoorVeilImmediate(1 - smoothstep(0, 0.38, elapsed), isDarkroom);
+      } else if (!veilCleared) {
+        veilCleared = true;
+        setDoorVeilImmediate(0, isDarkroom);
+      }
+
+      // Swing the door shut once scale has eased down near 1x to avoid mid-zoom 3D re-rasterization
+      if (!closeStarted && elapsed >= 0.62) {
         closeStarted = true;
         springsRef.current[fromIndex]?.set(0);
-        fromUnit.classList.remove('on');
         if (toIndex === null) {
           onWalkStateChangeRef.current?.(false);
         }
@@ -437,18 +581,22 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
       if (elapsed < 1) {
         rafId = requestAnimationFrame(stepOut);
       } else {
+        if (!veilCleared) setDoorVeilImmediate(0, isDarkroom);
         sec.style.transform = '';
         sec.style.transformOrigin = '';
         sec.classList.remove('through', 'lift');
         if (fromDoor?.secret && (toIndex === null || !DOORS[toIndex]?.secret)) {
+          secretRevealedRef.current = false;
           setSecretRevealed(false);
         }
         busyRef.current = false;
+
         if (toIndex !== null && toIndex >= 0) {
+          // Brief rhythmic beat in the hallway before stepping straight into the next door
           nextTimer = window.setTimeout(() => {
             onFlowCompleteRef.current?.();
             enterDoorRef.current(toIndex);
-          }, 220);
+          }, 60);
         } else {
           onWalkStateChangeRef.current?.(false);
           onFlowCompleteRef.current?.();
@@ -513,7 +661,7 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
               ))}
             </p>
 
-            <ul className="doors__row">
+            <ul className="doors__row" ref={rowRef}>
               {DOORS.map((door, idx) => {
                 const isSecretHidden = door.secret && !secretRevealed;
                 return (
@@ -539,11 +687,16 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
                       className="doorway"
                       aria-label={`Open the ${door.label} door`}
                       aria-description={`${door.subtitle}: ${door.bullets.join(', ')}`}
-                      onPointerEnter={() => {
+                      onPointerEnter={(e) => {
+                        hoveringDoorRef.current = true;
                         handleHoverDoor(idx);
-                        if (!busyRef.current) badgeRef.current?.classList.add('on');
+                        if (!busyRef.current && badgeRef.current) {
+                          badgeRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
+                          badgeRef.current.classList.add('on');
+                        }
                       }}
                       onPointerLeave={() => {
+                        hoveringDoorRef.current = false;
                         handleHoverDoor(-1);
                         badgeRef.current?.classList.remove('on');
                       }}
@@ -567,7 +720,12 @@ export const DoorsSection = forwardRef<DoorsHandle, DoorsSectionProps>(function 
                             <span className="handle__lever" />
                             <span className="handle__lock" />
                           </span>
-                          <span className="door__shade" />
+                          <span
+                            className="door__shade"
+                            ref={(el) => {
+                              shadeRefs.current[idx] = el;
+                            }}
+                          />
                           <span className="leak" />
                         </span>
                         <span className="sill" />

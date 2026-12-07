@@ -10,6 +10,8 @@ export interface ProjectItem {
   href?: string;
   linkLabel?: string;
   image?: string;
+  scrollPage?: boolean;
+  aspectRatio?: string;
 }
 
 export interface GraphicPrint {
@@ -17,6 +19,8 @@ export interface GraphicPrint {
   src: string;
   w: number;
   h: number;
+  title?: string;
+  dark?: boolean;
   badge?: string;
   slides?: string[];
 }
@@ -57,7 +61,8 @@ export const WEB_PROJECTS: ProjectItem[] = [
       "Hover interactions"
     ],
     "note": "Screen recording of the build",
-    "image": "/work/web/project-2.webp"
+    "image": "/work/web/project-2.webp",
+    "aspectRatio": "1100 / 630"
   },
   {
     "flip": true,
@@ -71,7 +76,8 @@ export const WEB_PROJECTS: ProjectItem[] = [
       "Hover previews"
     ],
     "note": "Screen recording of the build",
-    "image": "/work/web/project-4.webp"
+    "image": "/work/web/project-4.webp",
+    "aspectRatio": "1100 / 628"
   },
   {
     "flip": false,
@@ -83,7 +89,11 @@ export const WEB_PROJECTS: ProjectItem[] = [
       "Landing page",
       "Responsive build",
       "SEO"
-    ]
+    ],
+    "href": "https://pnl.page/brokers/zerodha",
+    "linkLabel": "Visit live site",
+    "image": "/work/web/1-zerodha.webp",
+    "scrollPage": true
   },
   {
     "flip": true,
@@ -95,7 +105,11 @@ export const WEB_PROJECTS: ProjectItem[] = [
       "Calculator",
       "Interactive UI",
       "SEO"
-    ]
+    ],
+    "href": "https://quicko.com/tools/capital-gains-tax-calculator",
+    "linkLabel": "Visit live site",
+    "image": "/work/web/4-quicko-cg.webp",
+    "scrollPage": true
   },
   {
     "flip": false,
@@ -107,7 +121,11 @@ export const WEB_PROJECTS: ProjectItem[] = [
       "Pricing calculator",
       "Interactive UI",
       "Embedded tool"
-    ]
+    ],
+    "href": "https://sandbox.co.in/tools/cost-calculator",
+    "linkLabel": "Visit live site",
+    "image": "/work/web/5-sandbox-cost.webp",
+    "scrollPage": true
   },
   {
     "flip": true,
@@ -119,7 +137,11 @@ export const WEB_PROJECTS: ProjectItem[] = [
       "Content page",
       "Data tables",
       "SEO"
-    ]
+    ],
+    "href": "https://pnl.page/guides/understand-tax-pnl-report",
+    "linkLabel": "Visit live site",
+    "image": "/work/web/2-tax-pnl.webp",
+    "scrollPage": true
   },
   {
     "flip": false,
@@ -131,7 +153,11 @@ export const WEB_PROJECTS: ProjectItem[] = [
       "Content page",
       "Data tables",
       "SEO"
-    ]
+    ],
+    "href": "https://pnl.page/guides/understand-capital-gains-statement",
+    "linkLabel": "Visit live site",
+    "image": "/work/web/3-capital-gains.webp",
+    "scrollPage": true
   }
 ];
 
@@ -265,7 +291,11 @@ export const UIUX_PROJECTS: ProjectItem[] = [
       "UI design",
       "Design to build",
       "Live product"
-    ]
+    ],
+    "href": "https://pnl.page/brokers/zerodha",
+    "linkLabel": "Visit live site",
+    "image": "/work/uiux/ux-pnl.webp",
+    "scrollPage": true
   }
 ];
 
@@ -432,7 +462,7 @@ export const GRAPHIC_WORLDS: GraphicWorld[] = [
     "style": "--wbg:#C4B0B0;--wfg:#1A1818;--wacc:#4A3C3C",
     "label": "Kallisto Miorah",
     "num": "03",
-    "category": "Posts &amp; stories · Fashion",
+    "category": "Posts & stories · Fashion",
     "nameText": "Kallisto Miorah",
     "nameItalic": "Miorah",
     "desc": "Posts and stories for a contemporary womenswear label: fashion-editorial layouts, product callouts and shop-the-look stories in soft, editorial tones.",
@@ -524,28 +554,67 @@ export const GRAPHIC_WORLDS: GraphicWorld[] = [
         "src": "/work/graphic/wbt-railway-1.webp",
         "w": 800,
         "h": 1000,
-        "badge": "Carousel · 6 slides"
+        "title": "AI in Railway",
+        "badge": "Carousel · 6 slides",
+        "slides": [
+          "/work/graphic/wbt-railway-1.webp",
+          "/work/graphic/wbt-railway-2.webp",
+          "/work/graphic/wbt-railway-3.webp",
+          "/work/graphic/wbt-railway-4.webp",
+          "/work/graphic/wbt-railway-5.webp",
+          "/work/graphic/wbt-railway-6.webp"
+        ]
       },
       {
         "ar": 0.8,
         "src": "/work/graphic/wbt-stadium-1.webp",
         "w": 800,
         "h": 1000,
-        "badge": "Carousel · 7 slides"
+        "title": "AI in Stadium",
+        "badge": "Carousel · 7 slides",
+        "slides": [
+          "/work/graphic/wbt-stadium-1.webp",
+          "/work/graphic/wbt-stadium-2.webp",
+          "/work/graphic/wbt-stadium-3.webp",
+          "/work/graphic/wbt-stadium-4.webp",
+          "/work/graphic/wbt-stadium-5.webp",
+          "/work/graphic/wbt-stadium-6.webp",
+          "/work/graphic/wbt-stadium-7.webp"
+        ]
       },
       {
         "ar": 0.8,
         "src": "/work/graphic/wbt-edtech-1.webp",
         "w": 800,
         "h": 1000,
-        "badge": "Carousel · 7 slides"
+        "title": "AI in EdTech",
+        "badge": "Carousel · 7 slides",
+        "slides": [
+          "/work/graphic/wbt-edtech-1.webp",
+          "/work/graphic/wbt-edtech-2.webp",
+          "/work/graphic/wbt-edtech-3.webp",
+          "/work/graphic/wbt-edtech-4.webp",
+          "/work/graphic/wbt-edtech-5.webp",
+          "/work/graphic/wbt-edtech-6.webp",
+          "/work/graphic/wbt-edtech-7.webp"
+        ]
       },
       {
         "ar": 0.8,
         "src": "/work/graphic/wbt-kumbh-1.webp",
         "w": 800,
         "h": 1000,
-        "badge": "Carousel · 7 slides"
+        "title": "Mahakumbh",
+        "badge": "Carousel · 7 slides",
+        "slides": [
+          "/work/graphic/wbt-kumbh-1.webp",
+          "/work/graphic/wbt-kumbh-2.webp",
+          "/work/graphic/wbt-kumbh-3.webp",
+          "/work/graphic/wbt-kumbh-4.webp",
+          "/work/graphic/wbt-kumbh-5.webp",
+          "/work/graphic/wbt-kumbh-6.webp",
+          "/work/graphic/wbt-kumbh-7.webp"
+        ]
       }
     ]
   },
@@ -592,19 +661,22 @@ export const GRAPHIC_WORLDS: GraphicWorld[] = [
         "ar": 1,
         "src": "/work/graphic/logo-foodicted.webp",
         "w": 500,
-        "h": 500
+        "h": 500,
+        "dark": true
       },
       {
         "ar": 1.5314285714285714,
         "src": "/work/graphic/logo-wbt-logo.webp",
         "w": 1072,
-        "h": 700
+        "h": 700,
+        "dark": true
       },
       {
         "ar": 1,
         "src": "/work/graphic/logo-rishi-photography.webp",
         "w": 500,
-        "h": 500
+        "h": 500,
+        "dark": true
       }
     ]
   }

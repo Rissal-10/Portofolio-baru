@@ -27,7 +27,12 @@ export function HoloCardModal({ open, onClose }: HoloCardModalProps) {
     setLoaded(false);
     setPct(12);
 
-    const imgs = ['/card/win_bg.webp', '/card/win_sub.webp', '/card/plate.webp', '/card/back.webp'];
+    const imgs = [
+      '/card/win_bg.webp',
+      '/assets/aistudio/WhatsApp_Image_2024-10-14_at_21.28.47_520f2820-Photoroom_f825c281.png',
+      '/card/plate.webp',
+      '/card/back.webp',
+    ];
     let doneCount = 0;
 
     const preload = imgs.map(
@@ -89,21 +94,30 @@ export function HoloCardModal({ open, onClose }: HoloCardModalProps) {
     let cx = 0;
     let cy = 0;
     let held = false;
+    let isLive = false;
     let raf = 0;
+    let lastTs = 0;
     const t0 = performance.now();
 
     const clamp = (v: number) => Math.max(-1, Math.min(1, v));
 
     const step = (now: number) => {
-      const sway = held || reduced ? 0 : 1;
-      const t = (now - t0) / 1000;
-      cx += (tx + sway * Math.sin(t * 0.62) * 0.34 - cx) * 0.12;
-      cy += (ty + sway * Math.sin(t * 0.47 + 1.1) * 0.22 - cy) * 0.12;
-      hc.style.setProperty('--px', cx.toFixed(4));
-      hc.style.setProperty('--py', cy.toFixed(4));
-      hc.style.setProperty('--ry', `${(cx * RY).toFixed(2)}deg`);
-      hc.style.setProperty('--rx', `${(-cy * RX).toFixed(2)}deg`);
-      hc.style.setProperty('--lift', Math.min(1, Math.hypot(cx, cy) * 1.3).toFixed(3));
+      if (!document.hidden) {
+        const dt = lastTs ? Math.min(0.05, (now - lastTs) / 1000) : 1 / 60;
+        lastTs = now;
+        const k = 1 - Math.pow(1 - 0.12, dt * 60);
+        const sway = held || reduced ? 0 : 1;
+        const t = (now - t0) / 1000;
+        cx += (tx + sway * Math.sin(t * 0.62) * 0.34 - cx) * k;
+        cy += (ty + sway * Math.sin(t * 0.47 + 1.1) * 0.22 - cy) * k;
+        hc.style.setProperty('--px', cx.toFixed(4));
+        hc.style.setProperty('--py', cy.toFixed(4));
+        hc.style.setProperty('--ry', `${(cx * RY).toFixed(2)}deg`);
+        hc.style.setProperty('--rx', `${(-cy * RX).toFixed(2)}deg`);
+        hc.style.setProperty('--lift', Math.min(1, Math.hypot(cx, cy) * 1.3).toFixed(3));
+      } else {
+        lastTs = 0;
+      }
       raf = requestAnimationFrame(step);
     };
 
@@ -119,7 +133,10 @@ export function HoloCardModal({ open, onClose }: HoloCardModalProps) {
         return;
       }
       held = true;
-      setLive(true);
+      if (!isLive) {
+        isLive = true;
+        setLive(true);
+      }
       tx = clamp((u - 0.5) * 2);
       ty = clamp((v - 0.5) * 2);
     };
@@ -149,14 +166,14 @@ export function HoloCardModal({ open, onClose }: HoloCardModalProps) {
       id="holo"
       role="dialog"
       aria-modal="true"
-      aria-label="Rishi's ability card"
+      aria-label="Muhamad Rizaldhani Darmawan's ability card"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div className={`holo__ld${loaded ? ' out' : ''}`} id="holoLd" aria-hidden={loaded}>
         <div className="cl" aria-hidden="true">
-          <p className="cl__name">Rishi Thakor</p>
+          <p className="cl__name">Muhamad Rizaldhani Darmawan</p>
           <div className="cl__line">
             <i />
           </div>
@@ -206,15 +223,23 @@ export function HoloCardModal({ open, onClose }: HoloCardModalProps) {
             <span className="hc__face hc__front">
               <span className="hc__win">
                 <img className="hc__bg" src="/card/win_bg.webp" alt="" decoding="async" />
-                <img className="hc__sub" src="/card/win_sub.webp" alt="" decoding="async" />
+                <img
+                  className="hc__sub"
+                  src="/assets/aistudio/WhatsApp_Image_2024-10-14_at_21.28.47_520f2820-Photoroom_f825c281.png"
+                  alt=""
+                  decoding="async"
+                />
                 <i className="hc__wsh" />
               </span>
               <img
                 className="hc__plate"
                 src="/card/plate.webp"
-                alt="Rishi Thakor's ability card: web development 90, UI/UX design 85, graphic design 85, app development 75."
+                alt="Muhamad Rizaldhani Darmawan's ability card: web development 90, UI/UX design 85, graphic design 85, app development 75."
                 decoding="async"
               />
+              <span className="hc__name" aria-hidden="true">
+                Muhamad Rizaldhani Darmawan
+              </span>
               <i className="hc__foil" />
               <i className="hc__sheen" />
               <i className="hc__glare" />
